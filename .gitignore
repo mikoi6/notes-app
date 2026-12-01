@@ -19,6 +19,16 @@ android/app/build/
 .gradle/
 build/
 
+# 桌面版：依赖、构建产物、开发态数据
+desktop/node_modules/
+desktop/dist/
+desktop/.devdata/
+desktop/index.html
+
+# 本地测试残留
+_green_test/
+_portable_probe/
+
 # 导出与临时文件
 *.zip
 *.log

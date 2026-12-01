@@ -1,0 +1,46 @@
+{
+  "name": "notes-desktop",
+  "productName": "Notes",
+  "version": "1.10.0",
+  "description": "便签 · 桌面版（便携，数据存 data.json）",
+  "main": "main.js",
+  "author": "mikoi6",
+  "license": "MIT",
+  "scripts": {
+    "sync": "node sync.js",
+    "start": "node sync.js && node run.js",
+    "smoke": "node sync.js && node run.js --smoke",
+    "build": "node sync.js && electron-builder --win dir && node pack-zip.js"
+  },
+  "devDependencies": {
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.mikoi6.notes",
+    "productName": "Notes",
+    "asar": true,
+    "electronLanguages": [
+      "zh-CN",
+      "en-US"
+    ],
+    "afterPack": "afterPack.js",
+    "files": [
+      "main.js",
+      "preload.js",
+      "index.html",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "icon": "icon.ico",
+      "signAndEditExecutable": false,
+      "artifactName": "notes-v${version}-win.${ext}",
+      "target": [
+        "zip"
+      ]
+    }
+  }
+}

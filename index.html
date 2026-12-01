@@ -639,6 +639,41 @@ body.sel-mode #selBar{display:flex}
 .md-body sup,.md-body sub{font-size:.74em; line-height:0}
 
 .md-body hr{border:0; border-top:1px solid var(--line); margin:18px 0}
+
+/* 折叠块：<details><summary>。默认收起，三角随 open 转 90° */
+.md-body details{
+  border:1px solid var(--line); border-radius:10px;
+  margin:0 0 12px; background:var(--surface-2); overflow:hidden;
+}
+.md-body details > summary{
+  cursor:pointer; padding:9px 12px; font-weight:600; font-size:.92em;
+  list-style:none; user-select:none;
+}
+.md-body details > summary::-webkit-details-marker{display:none}
+.md-body details > summary::before{
+  content:'\25B8'; display:inline-block; width:1.15em; color:var(--t2);
+  transition:transform .15s;
+}
+.md-body details[open] > summary::before{transform:rotate(90deg)}
+.md-body .md-details{padding:0 12px 10px; border-top:1px solid var(--line)}
+.md-body .md-details > :first-child{margin-top:10px}
+.md-body .md-details > :last-child{margin-bottom:0}
+
+/* 脚注：正文里是上标编号，文末是带回溯箭头的有序列表 */
+.md-body .fn-ref{font-size:.72em; line-height:0}
+.md-body .fn-ref a{
+  display:inline-block; min-width:1.15em; padding:0 .2em;
+  border-radius:3px; background:rgba(var(--accent-rgb),.16);
+  text-align:center; font-weight:600; vertical-align:super;
+}
+.md-body .md-footnotes{
+  margin-top:18px; padding-top:12px; border-top:1px solid var(--line);
+  font-size:.84em; color:var(--t2);
+}
+.md-body .md-footnotes ol{margin:0; padding-left:1.7em}
+.md-body .md-footnotes li{margin:0 0 6px; line-height:1.6}
+.md-body .fn-back{text-decoration:none; opacity:.55; margin-left:3px}
+.md-body .fn-back:hover{opacity:1}
 .md-body a{color:var(--accent); text-decoration:none}
 .md-body strong{font-weight:700}
 .md-body .md-empty{color:var(--t2); font-size:14px}
@@ -737,6 +772,11 @@ body.sel-mode #selBar{display:flex}
 #edFmt .mk{
   background:rgba(var(--accent-rgb),.24); border-radius:4px;
   padding:1px 5px; font-size:12.5px;
+}
+#edFmt .fnm{
+  font-size:12px; font-weight:700; line-height:1;
+  background:rgba(var(--accent-rgb),.18); color:var(--accent);
+  border-radius:4px; padding:2px 4px 1px;
 }
 
 /* 便签内查找 */
@@ -1056,6 +1096,10 @@ mark.hl{
     <button data-fmt="center" aria-label="居中" title="居中">
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6.5h16M7.5 12h9M5.5 17.5h13"/></svg>
     </button>
+    <button data-fmt="fn" aria-label="脚注" title="插入脚注（文末自动留出定义行）"><span class="fnm">n</span></button>
+    <button data-fmt="fold" aria-label="折叠块" title="插入折叠块">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.6" y="4.6" width="16.8" height="14.8" rx="2.2"/><path d="M9.2 10.2l2.8 3 2.8-3"/></svg>
+    </button>
     <span class="sep"></span>
     <button data-fmt="clear" aria-label="清除格式" title="清除格式">
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17.5L4.5 15a2.5 2.5 0 0 1 0-3.5l6-6a2.5 2.5 0 0 1 3.5 0l4.5 4.5a2.5 2.5 0 0 1 0 3.5l-3 3"/><path d="M9.5 20h10"/></svg>
@@ -1126,8 +1170,36 @@ function icon(name, size=22, sw=1.8){
    ============================================================ */
 const STORE_KEY = 'noteapp.v1';
 
+/* ---------- 存储适配 ----------
+   浏览器/安卓 WebView：落到 localStorage。
+   桌面版（Electron）：preload 注入了 window.DesktopBridge，落到 exe 旁边的 data.json。
+   业务代码只管调 storeGet / storeSet，不用关心数据到底躺在哪。
+   外观偏好（look / theme）仍留 localStorage —— 丢了重设一下就行，不值得为它多开文件。 */
+const DESK = (typeof window !== 'undefined' && window.DesktopBridge) ? window.DesktopBridge : null;
+
+function storeGet(key){
+  if(DESK && key === STORE_KEY){
+    try{
+      const s = DESK.readData();
+      if(s != null) return s;
+    }catch(e){}
+    // data.json 还不存在（第一次在桌面版打开）：回落到 localStorage 把老数据捞过来，
+    // loadDB 末尾那次 save() 会把它写进 data.json，迁移自动完成
+  }
+  try{ return localStorage.getItem(key); }catch(e){ return null; }
+}
+
+function storeSet(key, val){
+  if(DESK && key === STORE_KEY){
+    if(DESK.writeData(val)) return true;
+    throw new Error('data.json 写入失败');
+  }
+  localStorage.setItem(key, val);
+  return true;
+}
+
 /* 版本号：改这里，build-apk.sh 会拿它和 build.gradle 的 versionName 对账，不一致就拒绝打包 */
-const APP_VERSION = '1.9.0';
+const APP_VERSION = '1.10.0';
 
 /* 便签皮肤：目前只有纯色。颜色定义在 CSS 的 [data-skin="…"] 里，
    sw 只用来画选择面板上的色点 */
@@ -1266,7 +1338,7 @@ const pad = n => String(n).padStart(2,'0');
 
 function loadDB(){
   try{
-    const raw = localStorage.getItem(STORE_KEY);
+    const raw = storeGet(STORE_KEY);
     if(raw){
       const d = JSON.parse(raw);
       if(d && Array.isArray(d.folders) && Array.isArray(d.notes)) db = d;
@@ -1298,19 +1370,19 @@ function normalize(){
   });
 }
 function save(){
-  try{ localStorage.setItem(STORE_KEY, JSON.stringify(db)); return; }
+  try{ storeSet(STORE_KEY, JSON.stringify(db)); return; }
   catch(e){}
   // 存不下多半是历史版本占的地方 —— 正文优先，先清历史再试一次
   let dropped = false;
   db.notes.forEach(function(n){ if(n.history && n.history.length){ n.history = []; dropped = true; } });
   if(dropped){
     try{
-      localStorage.setItem(STORE_KEY, JSON.stringify(db));
+      storeSet(STORE_KEY, JSON.stringify(db));
       toast('空间不足，已清空历史版本');
       return;
     }catch(e2){}
   }
-  toast('存储空间不足，建议导出备份');
+  toast('保存失败，建议先导出备份');
 }
 
 function seed(){
@@ -1876,6 +1948,9 @@ function highlightCode(src, lang){
   return out;
 }
 
+/* 脚注锚点前缀的全局计数器，保证同页多次渲染不撞 id */
+let mdNoteSeq = 0;
+
 function mdToHtml(src, map){
   if(!src || !src.trim()) return '<p class="md-empty">还没有内容</p>';
 
@@ -1891,12 +1966,39 @@ function mdToHtml(src, map){
   const hold = [];
   function stash(html){ hold.push(html); return '\u0000' + (hold.length - 1) + '\u0000'; }
 
+  /* ---------- 脚注 ----------
+     [^id] 是引用，[^id]: 正文 是定义。
+     定义行要先扫一遍收集起来（正文解析时才能知道 [^x] 有没有对应内容），
+     但解析主流程碰到它时只是跳过、不删除 —— 一旦从行数组里 splice 掉，
+     后面每个块的 data-bs / data-be 就会整体错位，就地编辑会改错行。
+     编号按「引用在正文里首次出现的顺序」给，跟定义顺序无关。 */
+  const fnDefs = Object.create(null);   // id -> 定义正文（原始 markdown）
+  const fnIsDef = Object.create(null);  // 行号 -> 1，解析时跳过这些行
+  const fnNo = Object.create(null);     // id -> 编号
+  const fnUsed = [];                    // 按引用顺序排好的 id
+  const allLines = src.replace(/\r\n?/g, '\n').split('\n');
+  allLines.forEach(function(L, k){
+    const m = L.match(/^\[\^([^\]\s]+)\]:[ \t]*(.*)$/);
+    if(m){ fnIsDef[k] = 1; if(!(m[1] in fnDefs)) fnDefs[m[1]] = m[2]; }
+  });
+  // 同一次会话里可能渲染多条便签的正文，脚注锚点要带序号才不会撞 id
+  const fnSeq = ++mdNoteSeq;
+  let fnLocked = false;
+
+  // 只拦危险协议；其余（http、mailto、相对路径、data:image）一律放行
+  function pickUrl(u){
+    const v = String(u).trim();
+    if(/^(?:javascript|vbscript|file):/i.test(v)) return null;
+    if(/^data:/i.test(v) && !/^data:image\//i.test(v)) return null;
+    return v;
+  }
+
   function inline(text){
     let s = String(text);
     const escs = [];
 
     // 反斜杠转义先抽走，免得 \* 被当成强调
-    s = s.replace(/\\([\\`*_{}\[\]()#+\-.!|~>=])/g, function(_, c){
+    s = s.replace(/\\([\\`*_{}\[\]()#+\-.!|~>=^<>:"'$%&])/g, function(_, c){
       escs.push(c); return '\u0001' + (escs.length - 1) + '\u0001';
     });
 
@@ -1906,14 +2008,36 @@ function mdToHtml(src, map){
     s = s.replace(/`([^`]+)`/g, function(_, c){
       return stash('<code>' + c + '</code>');
     });
+    // 脚注引用：[^id]。没有对应定义的当普通文字留着 —— 用户可能就是想打这几个字符
+    s = s.replace(/\[\^([^\]\s]+)\]/g, function(all, id){
+      if(fnLocked || !(id in fnDefs)) return all;
+      let n = fnNo[id];
+      if(!n){ fnUsed.push(id); n = fnNo[id] = fnUsed.length; }
+      return stash('<sup class="fn-ref" id="fnref-' + fnSeq + '-' + n + '">' +
+        '<a href="#fn-' + fnSeq + '-' + n + '">' + n + '</a></sup>');
+    });
+    /* 图片 / 链接：地址后面可以跟 "标题" 或 '标题'。
+       注意 esc() 已经把双引号转成 &quot;、单引号转成 &#39;，所以按转义后的形态匹配。
+       地址不再限定 http(s)，相对路径和 data:image 都能用；
+       javascript: 之类的危险协议由 pickUrl 挡掉 */
+    const TITLE = '(?:&quot;([\\s\\S]*?)&quot;|&#39;([\\s\\S]*?)&#39;)?';
     // 图片必须排在链接前面，否则 ![alt](url) 会被链接规则抢先吃掉
-    s = s.replace(/!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/g, function(_, alt, url){
-      return stash('<img src="' + url + '" alt="' + alt + '" loading="lazy" />');
-    });
-    // 链接
-    s = s.replace(/\[([^\]]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g, function(_, txt, url){
-      return stash('<a href="' + url + '" target="_blank" rel="noopener">' + txt + '</a>');
-    });
+    s = s.replace(new RegExp('!\\[([^\\]]*)\\]\\(\\s*([^\\s()]+)\\s*' + TITLE + '\\s*\\)', 'g'),
+      function(all, alt, url, t1, t2){
+        const u = pickUrl(url);
+        if(!u) return all;
+        const title = t1 != null ? t1 : (t2 != null ? t2 : '');
+        return stash('<img src="' + u + '" alt="' + alt + '"' +
+          (title ? ' title="' + title + '"' : '') + ' loading="lazy" />');
+      });
+    s = s.replace(new RegExp('\\[([^\\]]+)\\]\\(\\s*([^\\s()]+)\\s*' + TITLE + '\\s*\\)', 'g'),
+      function(all, txt, url, t1, t2){
+        const u = pickUrl(url);
+        if(!u) return all;
+        const title = t1 != null ? t1 : (t2 != null ? t2 : '');
+        return stash('<a href="' + u + '"' + (title ? ' title="' + title + '"' : '') +
+          ' target="_blank" rel="noopener">' + txt + '</a>');
+      });
     // <https://…> 自动链接（此时尖括号已被 esc 成 &lt; &gt;）
     s = s.replace(/&lt;((?:https?:\/\/|mailto:)[^\s&]+)&gt;/g, function(_, url){
       return stash('<a href="' + url + '" target="_blank" rel="noopener">' + url + '</a>');
@@ -2084,12 +2208,18 @@ function mdToHtml(src, map){
     return html;
   }
 
-  function parseBlocks(lines, top){
+  /* defSkip 只有顶层传，值是「这一行是脚注定义」的行号表。
+     引用块和折叠块递归时行号是各自 buf 里重新数的，拿全文档的行号去查
+     会指到错误的位置 —— 所以递归调用一律传 null，让子层不跳过任何行。 */
+  function parseBlocks(lines, top, defSkip){
+    const skip = defSkip || {};
     const out = [];
     let i = 0, para = [], paraS = 0;
 
-    function emit(html, s2, e){
-      out.push(top ? stamp(html, s2, e) : html);
+    function emit(html, s2, e, bare){
+      // bare 的块不参与就地编辑：目前是 details 折叠块和文末脚注区，
+      // 它们没有对应的反向序列化器，打上 data-bs 会让「点一下就能改」改坏源码
+      out.push(top && !bare ? stamp(html, s2, e) : html);
     }
 
     function flushPara(){
@@ -2102,6 +2232,37 @@ function mdToHtml(src, map){
     while(i < lines.length){
       const line = lines[i];
       const start = i;
+
+      // 脚注定义行：内容在预扫描时已经收好了，这里只跳过，不产出任何块
+      if(skip[start]){ flushPara(); i++; continue; }
+
+      /* 折叠块 <details><summary>标题</summary> … </details>
+         里面的内容照样按 Markdown 解析，所以能在折叠区里写列表、代码、表格。
+         <details> 标签上的属性只放行 open，其余一律丢掉 */
+      if(/^\s*<details(\s[^>]*)?>\s*$/i.test(line)){
+        flushPara();
+        const attr = /^\s*<details(\s[^>]*)?>/i.test(line) && /\bopen\b/i.test(line) ? ' open' : '';
+        const buf = [];
+        let summary = '', depth = 0;
+        i++;
+        while(i < lines.length){
+          if(/^\s*<details(\s[^>]*)?>\s*$/i.test(lines[i])) depth++;
+          if(/^\s*<\/details>\s*$/i.test(lines[i])){
+            if(!depth) break;
+            depth--;
+          }
+          const sm = lines[i].match(/^\s*<summary>([\s\S]*?)<\/summary>\s*$/i);
+          if(sm && !summary) summary = sm[1];
+          else buf.push(lines[i]);
+          i++;
+        }
+        if(i < lines.length) i++;
+        emit('<details' + attr + '>' +
+             (summary ? '<summary>' + inline(summary) + '</summary>' : '') +
+             '<div class="md-details">' + parseBlocks(buf, false).join('\n') + '</div>' +
+             '</details>', start, i, true);
+        continue;
+      }
 
       // 围栏代码块（``` 或 ~~~），后面跟的语言名决定怎么着色
       const fence = line.match(/^\s*(```|~~~)\s*([\w+#.\-]*)/);
@@ -2210,7 +2371,19 @@ function mdToHtml(src, map){
     return out;
   }
 
-  return parseBlocks(src.replace(/\r\n?/g, '\n').split('\n'), true).join('\n');
+  const body = parseBlocks(allLines, true, fnIsDef).join('\n');
+  if(!fnUsed.length) return body;
+
+  /* 文末脚注区。fnLocked 一置上，脚注正文里再写 [^x] 就不会继续往下编号，
+     否则一边遍历 fnUsed 一边往里 push，会变成死循环 */
+  fnLocked = true;
+  let foot = '<div class="md-footnotes"><ol>';
+  fnUsed.forEach(function(id, k){
+    const n = k + 1;
+    foot += '<li id="fn-' + fnSeq + '-' + n + '">' + inline(fnDefs[id] || '') +
+            ' <a class="fn-back" href="#fnref-' + fnSeq + '-' + n + '">\u21a9</a></li>';
+  });
+  return body + '\n' + foot + '</ol></div>';
 }
 
 /* ============================================================
@@ -2819,12 +2992,49 @@ function openColorSheet(){
 }
 
 /* 工具栏按钮 */
+/* 脚注：光标处插引用标记，同时在文末补一行空的定义。
+   编号取现有最大值 +1 —— 正文引用和定义行都算进去，免得撞号 */
+function insertFootnote(){
+  const r = taRange();
+  const ta = r.ta, a = r.a, b = r.b, v = ta.value;
+  let max = 0;
+  v.replace(/\[\^(\d+)\]/g, function(_, d){ if(+d > max) max = +d; });
+  const n = max + 1;
+  const ref = '[^' + n + ']';
+  maybeUndoSnapshot();
+  const head = v.slice(0, a) + ref + v.slice(b);
+  const body = head.replace(/\s+$/, '');
+  ta.value = (body ? body + '\n\n' : '') + '[^' + n + ']: ';
+  afterFmt(a + ref.length, a + ref.length);
+  toast('文末已留出脚注 ' + n + ' 的定义行');
+}
+
+/* 折叠块：有选中内容就包进去，没有就插个空模板。
+   插在行中间时前后补空行，否则会和相邻段落粘成一句 */
+function insertFold(){
+  const r = taRange();
+  const ta = r.ta, a = r.a, b = r.b, v = ta.value;
+  const sel = v.slice(a, b);
+  maybeUndoSnapshot();
+  const before = (a > 0 && v.charAt(a - 1) !== '\n') ? '\n\n' : '';
+  const after = (b < v.length && v.charAt(b) !== '\n') ? '\n\n' : '';
+  const head = '<details>\n<summary>';
+  const tail = '</summary>\n\n';
+  const block = before + head + '标题' + tail + (sel || '内容') + '\n\n</details>' + after;
+  ta.value = v.slice(0, a) + block + v.slice(b);
+  // 选中「标题」两个字，直接打字就能替换
+  const s = a + before.length + head.length;
+  afterFmt(s, s + 2);
+}
+
 document.querySelectorAll('#edFmt [data-fmt]').forEach(function(b){
   b.onclick = function(){
     const k = b.dataset.fmt;
     if(k === 'center'){ toggleCenter(); return; }
     if(k === 'clear'){ clearFormat(); return; }
     if(k === 'color'){ openColorSheet(); return; }
+    if(k === 'fn'){ insertFootnote(); return; }
+    if(k === 'fold'){ insertFold(); return; }
     const p = FMT_PAIRS[k];
     if(p) wrapSelection(p[0], p[1], p[2]);
   };
@@ -3159,7 +3369,7 @@ async function saveFile(filename, text, mime){
   if(window.AndroidBridge && window.AndroidBridge.saveFile){
     try{
       const ok = window.AndroidBridge.saveFile(filename, text, mime || 'text/plain');
-      toast(ok ? '已保存到「下载」：' + filename : '保存失败');
+      toast(ok ? (DESK ? '已保存：' : '已保存到「下载」：') + filename : '保存失败');
       return;
     }catch(e){ /* 落回 web 逻辑 */ }
   }
@@ -3425,8 +3635,22 @@ function buildNoteHTML(n){
     '.md .ta-c{text-align:center}.md .ta-r{text-align:right}\n' +
     '.md img{max-width:100%;height:auto;border-radius:8px}\n' +
     '.md li.task{list-style:none;margin-left:-17px}\n' +
+    '.md details{border:1px solid #e2e2e7;border-radius:8px;margin:0 0 12px;background:#fafafd;overflow:hidden}\n' +
+    '.md details>summary{cursor:pointer;padding:8px 12px;font-weight:600}\n' +
+    '.md details>summary::before{content:"\\25B8";display:inline-block;width:1.1em;color:#8a8a8e;transition:transform .15s}\n' +
+    '.md details[open]>summary::before{transform:rotate(90deg)}\n' +
+    '.md .md-details{padding:0 12px 10px;border-top:1px solid #e2e2e7}\n' +
+    '.md .md-details>:first-child{margin-top:10px}\n' +
+    '.md .md-details>:last-child{margin-bottom:0}\n' +
+    '.md .fn-ref{font-size:.72em;line-height:0}\n' +
+    '.md .fn-ref a{display:inline-block;min-width:1.15em;padding:0 .2em;border-radius:3px;background:#fdf0e0;text-align:center;font-weight:600;vertical-align:super}\n' +
+    '.md .md-footnotes{margin-top:18px;padding-top:12px;border-top:1px solid #e2e2e7;font-size:13px;color:#6b6b70}\n' +
+    '.md .md-footnotes ol{margin:0;padding-left:1.7em}\n' +
+    '.md .md-footnotes li{margin:0 0 6px}\n' +
+    '.md .fn-back{text-decoration:none;opacity:.55;margin-left:3px}\n' +
     '@media print{body{padding:0;max-width:none}.md pre{background:none;border:1px solid #ddd}' +
-    '.md th{background:none}.md tr{page-break-inside:avoid}}\n' +
+    '.md th{background:none}.md tr{page-break-inside:avoid}.md details{border-color:#ddd}' +
+    'details:not([open])>*:not(summary){display:block!important}}\n' +
     '</style>\n</head>\n<body>\n' +
     // 正文自己写了 H1 就不再重复一个
     (/^#\s+\S/.test(firstMeaningfulLine(n.content)) ? '' : '<h1>' + (n.pinned ? '★ ' : '') + esc(title) + '</h1>\n') +
@@ -3672,11 +3896,14 @@ async function exportTree(fmt, fid){
       if(res.indexOf('ok|') === 0){
         const p = res.split('|');
         const skipped = Number(p[2] || 0);
-        toast('已写入「下载/' + plan.root + '」' + p[1] + ' 个文件' +
+        toast('已写入「' + (DESK ? '' : '下载/') + plan.root + '」' + p[1] + ' 个文件' +
               (skipped ? '（' + skipped + ' 个空文件夹已略过）' : ''));
         return;
       }
-      if(res.indexOf('err|') === 0) toast('目录写入失败：' + res.slice(4).slice(0, 40));
+      if(res.indexOf('err|') === 0){
+        const msg = res.slice(4);
+        if(msg !== '已取消') toast('目录写入失败：' + msg.slice(0, 40));
+      }
     }catch(e){ /* 落回 zip */ }
   }
 
@@ -5120,6 +5347,16 @@ document.addEventListener('keydown', function(e){
 
 document.addEventListener('visibilitychange', function(){
   if(document.hidden && ui.editingId){
+    clearTimeout(saveTimer);
+    if(blockEdit) commitBlockEdit();
+    commitEdits();
+  }
+});
+
+/* 桌面版关窗口 / 刷新时不会再走 visibilitychange 的编辑分支，
+   pagehide 是浏览器保证会触发的最后一个钩子，在这里补一次同步落盘 */
+window.addEventListener('pagehide', function(){
+  if(ui.editingId){
     clearTimeout(saveTimer);
     if(blockEdit) commitBlockEdit();
     commitEdits();
