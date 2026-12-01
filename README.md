@@ -453,6 +453,7 @@ Windows 绿色版：下载 zip 解压，双击 `Notes.exe` 就用。不安装、
 ├── index.html                 网页版，同时也作为 APK / 桌面版里的页面
 ├── 便签.apk                   已构建好的安装包
 ├── build-apk.sh               改完页面后一键重打包
+├── tools/release.js           发版：建 Release + 传 APK + 校验 sha256
 ├── screenshots/               README 用的截图
 ├── desktop/
 │   ├── main.js                主进程：窗口、data.json 读写、导出对话框
@@ -520,6 +521,23 @@ keytool -genkeypair -v -keystore android/keystore/notes.jks \
 ```
 
 生成后把密码填进 `android/app/build.gradle` 的 `signingConfigs.release`（当前是硬编码的占位值）。注意签名变了，手机上要先卸载旧版才能装新版。
+
+## 发版到 GitHub
+
+```bash
+GH_TOKEN=<token> node tools/release.js --notes notes.md --name "v1.10.0 Markdown 语法补全"
+```
+
+脚本会自动从 `index.html` 读版本号，上传根目录的 `便签.apk`，附件名固定为 `notes-v<版本>.apk`，建完回读 API 的 `digest` 字段与本地 sha256 逐位对账，不一致直接失败退出。
+
+几个设计点，都是踩过坑换来的：
+
+- **附件名必须纯 ASCII**。用中文名（`便签.apk`）上传，GitHub 会把文件名改成 `default.apk`，下载下来谁都分不清版本
+- **上传走 `uploads.github.com`**，不是 `api.github.com`。后者只提供 JSON 接口，塞二进制会被拒
+- **幂等**：同一个版本重跑会复用已有的 Release、删掉同名附件再传，并把标题正文刷新成本次的内容。所以改完说明文件重跑即可，不会堆出一串重复附件
+- **预检**：APK 比 `index.html` 旧、或 `build.gradle` / `desktop/package.json` 的版本号和页面里的 `APP_VERSION` 不一致，都会直接中止
+
+关于 token：细粒度 token 需要 `Contents: Read and write`，而且 **Repository access 不能选 Public repositories** —— 那个选项会把所有权限锁成只读，权限下拉里根本不会出现 Read and write，只能新建。嫌麻烦就用 classic token，勾 `repo` 整组，一步到位。
 
 ## 已知限制
 
